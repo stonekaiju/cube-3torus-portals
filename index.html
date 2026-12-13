@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>3-Torus Cube Portals</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #0a0a12; color: #eee; font-family: system-ui, sans-serif; touch-action: none; }
+    #info {
+      position: absolute; top: 10px; left: 10px; max-width: 380px;
+      background: rgba(0,0,0,0.75); padding: 12px 16px; border-radius: 8px;
+      font-size: 13px; line-height: 1.45; z-index: 10;
+    }
+    #info.minimized { display: none; }
+    #info h1 { margin: 0 0 6px 0; font-size: 16px; color: #a0e0ff; }
+    #toggle { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,0.6); color: #a0e0ff; border: none; border-radius: 4px; padding: 4px 8px; cursor: pointer; z-index: 11; font-size: 12px; }
+    #status { position: absolute; bottom: 10px; left: 10px; color: #aaa; font-size: 12px; pointer-events: none; z-index: 10; }
+    #move { position: absolute; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 10; }
+    #move button { background: rgba(0,0,0,0.6); color: #a0e0ff; border: none; border-radius: 6px; padding: 10px 16px; font-size: 14px; cursor: pointer; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <button id="toggle">Hide info</button>
+  <div id="info">
+    <h1>3-Torus Cube Portals</h1>
+    You float inside a cube whose opposite faces are identified with no twist (the 3-torus).<br>
+    Walk into any face and you emerge from the opposite face, orientation preserved.<br>
+    <strong>Controls:</strong> drag to look, <kbd>W</kbd>/<kbd>S</kbd> or the on-screen buttons to move forward/back. Press <kbd>R</kbd> to reset. Hide this panel with the button.
+  </div>
+  <div id="status">Loading…</div>
+  <div id="move">
+    <button id="forward">Move Forward</button>
+    <button id="back">Move Back</button>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    function setStatus(msg) { statusEl.textContent = msg; console.log(msg); }
+
+    try {
+      if (typeof THREE === 'undefined') throw new Error('THREE failed to load');
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0a0a12);
+
+      const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 100);
+      camera.position.set(0, 0, 0);
+
+      const renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.body.appendChild(renderer.domElement);
+
+      scene.add(new THREE.AmbientLight(0x505070));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+      dirLight.position.set(1, 2, 1.5);
+      scene.add(dirLight);
+
+      const HALF = 2.0;
+
+      const boxGeo = new THREE.BoxGeometry(HALF * 2, HALF * 2, HALF * 2);
+      const edges = new THREE.EdgesGeometry(boxGeo);
+      const wire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xaaccff }));
+      scene.add(wire);
+
+      const faceColors = [0xff4466, 0x44ff88, 0x4488ff, 0xffaa44, 0xaa44ff, 0x44aaff];
+      const faceNormals = [
+        new THREE.Vector3( 1, 0, 0),
+        new THREE.Vector3(-1, 0, 0),
+        new THREE.Vector3( 0, 1, 0),
+        new THREE.Vector3( 0,-1, 0),
+        new THREE.Vector3( 0, 0, 1),
+        new THREE.Vector3( 0, 0,-1)
+      ];
+      faceNormals.forEach((n, i) => {
+        const mat = new THREE.MeshBasicMaterial({ color: faceColors[i], transparent: true, opacity: 0.15, side: THREE.DoubleSide });
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 1.6, HALF * 1.6), mat);
+        plane.position.copy(n).multiplyScalar(HALF * 0.98);
+        plane.lookAt(n.clone().multiplyScalar(2));
+        scene.add(plane);
+      });
+
+      const marker = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.12, 0),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 })
+      );
+      scene.add(marker);
+
+      let moveForward = false;
+      let moveBack = false;
+      const SPEED = 0.035;
+
+      window.addEventListener('keydown', e => {
+        if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') moveForward = true;
+        if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') moveBack = true;
+        if (e.key === 'r' || e.key === 'R') {
+          camera.position.set(0, 0, 0);
+          camera.rotation.set(0, 0, 0);
+        }
+      });
+      window.addEventListener('keyup', e => {
+        if (e.key === 'w' || e.key === 'W' || e.key === 'ArrowUp') moveForward = false;
+        if (e.key === 's' || e.key === 'S' || e.key === 'ArrowDown') moveBack = false;
+      });
+
+      document.getElementById('forward').addEventListener('pointerdown', () => { moveForward = true; });
+      document.getElementById('forward').addEventListener('pointerup', () => { moveForward = false; });
+      document.getElementById('back').addEventListener('pointerdown', () => { moveBack = true; });
+      document.getElementById('back').addEventListener('pointerup', () => { moveBack = false; });
+
+      let isDragging = false;
+      let prevX = 0, prevY = 0;
+      renderer.domElement.addEventListener('pointerdown', e => { isDragging = true; prevX = e.clientX; prevY = e.clientY; });
+      window.addEventListener('pointerup', () => { isDragging = false; });
+      window.addEventListener('pointermove', e => {
+        if (!isDragging) return;
+        const dx = e.clientX - prevX;
+        const dy = e.clientY - prevY;
+        camera.rotation.y -= dx * 0.005;
+        camera.rotation.x -= dy * 0.005;
+        prevX = e.clientX; prevY = e.clientY;
+      });
+
+      renderer.domElement.addEventListener('wheel', e => {
+        e.preventDefault();
+        camera.fov = Math.max(30, Math.min(100, camera.fov + e.deltaY * 0.03));
+        camera.updateProjectionMatrix();
+      }, { passive: false });
+
+      function teleport() {
+        if (camera.position.x >  HALF) camera.position.x -= HALF * 2;
+        if (camera.position.x < -HALF) camera.position.x += HALF * 2;
+        if (camera.position.y >  HALF) camera.position.y -= HALF * 2;
+        if (camera.position.y < -HALF) camera.position.y += HALF * 2;
+        if (camera.position.z >  HALF) camera.position.z -= HALF * 2;
+        if (camera.position.z < -HALF) camera.position.z += HALF * 2;
+      }
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        if (moveForward) camera.position.addScaledVector(dir, SPEED);
+        if (moveBack)    camera.position.addScaledVector(dir, -SPEED);
+        teleport();
+        renderer.render(scene, camera);
+      }
+
+      animate();
+      setStatus('Ready — drag to look, W/S or buttons to move. Walk into a face to emerge from the opposite side.');
+
+      const infoEl = document.getElementById('info');
+      const toggleBtn = document.getElementById('toggle');
+      toggleBtn.addEventListener('click', () => {
+        infoEl.classList.toggle('minimized');
+        toggleBtn.textContent = infoEl.classList.contains('minimized') ? 'Show info' : 'Hide info';
+      });
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+    } catch (err) {
+      setStatus('Error: ' + err.message);
+      console.error(err);
+    }
+  </script>
+</body>
+</html>
